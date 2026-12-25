@@ -1,0 +1,549 @@
+# Коллекция запросов к API «Внутренние закупки» (вариант 24).
+#
+# Перед запуском на чистой базе:
+#   1. Зарегистрируйте администратора:
+#      POST {{baseUrl}}/api/auth/register
+#      {"name":"Администратор","email":"admin@example.com","password":"Admin123!"}
+#   2. В PostgreSQL выполните:
+#      UPDATE users SET role = 'ADMIN' WHERE email = 'admin@example.com';
+#   3. Запустите запросы сверху вниз. Переменные токенов и id заполняются
+#      автоматически из ответов (блоки > {% ... %}).
+#
+# Переменные ниже можно изменить под себя. Пароли — демонстрационные.
+@baseUrl = https://localhost:8443
+@adminEmail = admin@example.com
+@adminPassword = Admin123!
+@buyerEmail = buyer@example.com
+@buyerPassword = Buyer123!
+@validUntil = 2030-12-31T23:59:59
+
+### 0.1. Вход администратора (нужен для управления справочниками и пользователями)
+POST {{baseUrl}}/api/auth/login
+Content-Type: application/json
+
+{
+  "email": "{{adminEmail}}",
+  "password": "{{adminPassword}}"
+}
+
+> {%
+    client.global.set("adminToken", response.body.accessToken);
+%}
+
+### 1.1. CRUD пользователей: создать временного пользователя
+POST {{baseUrl}}/api/users
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{
+  "name": "Временный пользователь",
+  "email": "temp-user@example.com",
+  "password": "Temp123!"
+}
+
+> {%
+    client.global.set("tempUserId", response.body.id);
+%}
+
+### 1.2. CRUD пользователей: получить всех (200)
+GET {{baseUrl}}/api/users
+Authorization: Bearer {{adminToken}}
+
+### 1.3. CRUD пользователей: получить по id (200)
+GET {{baseUrl}}/api/users/{{tempUserId}}
+Authorization: Bearer {{adminToken}}
+
+### 1.4. CRUD пользователей: изменить имя (200)
+PATCH {{baseUrl}}/api/users/{{tempUserId}}
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{
+  "name": "Временный пользователь (изменён)"
+}
+
+### 1.5. CRUD пользователей: удалить временного (204)
+DELETE {{baseUrl}}/api/users/{{tempUserId}}
+Authorization: Bearer {{adminToken}}
+
+### 1.6. Создать пользователя-заявителя (201)
+POST {{baseUrl}}/api/users
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{
+  "name": "Иван Заказчиков",
+  "email": "{{buyerEmail}}",
+  "password": "{{buyerPassword}}"
+}
+
+> {%
+    client.global.set("buyerId", response.body.id);
+%}
+
+### 1.7. Вход заявителя (200) — его токен понадобится для своих заявок
+POST {{baseUrl}}/api/auth/login
+Content-Type: application/json
+
+{
+  "email": "{{buyerEmail}}",
+  "password": "{{buyerPassword}}"
+}
+
+> {%
+    client.global.set("buyerToken", response.body.accessToken);
+%}
+
+### 2.1. CRUD поставщиков: создать поставщика Альфа без допуска (201)
+POST {{baseUrl}}/api/suppliers
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{
+  "name": "ООО Альфа",
+  "category": "Канцелярские товары",
+  "approved": false
+}
+
+> {%
+    client.global.set("supplierAId", response.body.id);
+%}
+
+### 2.2. CRUD поставщиков: получить всех (200)
+GET {{baseUrl}}/api/suppliers
+Authorization: Bearer {{adminToken}}
+
+### 2.3. CRUD поставщиков: получить Альфу по id (200)
+GET {{baseUrl}}/api/suppliers/{{supplierAId}}
+Authorization: Bearer {{adminToken}}
+
+### 2.4. CRUD поставщиков: изменить категорию (200)
+PATCH {{baseUrl}}/api/suppliers/{{supplierAId}}
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{
+  "category": "Канцтовары и бумага"
+}
+
+### 2.5. Бизнес-операция 2: одобрить поставщика Альфа (200, approved=true)
+POST {{baseUrl}}/api/suppliers/{{supplierAId}}/approve
+Authorization: Bearer {{adminToken}}
+
+### 2.6. Создать поставщика Бета сразу допущенным (201)
+POST {{baseUrl}}/api/suppliers
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{
+  "name": "ООО Бета",
+  "category": "Офисная мебель",
+  "approved": true
+}
+
+> {%
+    client.global.set("supplierBId", response.body.id);
+%}
+
+### 2.7. CRUD поставщиков: создать временного поставщика для удаления (201)
+POST {{baseUrl}}/api/suppliers
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{
+  "name": "ООО Временный",
+  "category": "Прочее",
+  "approved": false
+}
+
+> {%
+    client.global.set("tempSupplierId", response.body.id);
+%}
+
+### 2.8. CRUD поставщиков: удалить временного (204)
+DELETE {{baseUrl}}/api/suppliers/{{tempSupplierId}}
+Authorization: Bearer {{adminToken}}
+
+### 3.1. CRUD заявок: заявитель создаёт заявку №1 (201, status=OPEN)
+POST {{baseUrl}}/api/purchase-requests
+Authorization: Bearer {{buyerToken}}
+Content-Type: application/json
+
+{
+  "description": "Закупка канцелярских товаров",
+  "maxAmount": 14000
+}
+
+> {%
+    client.global.set("request1Id", response.body.id);
+%}
+
+### 3.2. CRUD заявок: получить список своих заявок (200)
+GET {{baseUrl}}/api/purchase-requests
+Authorization: Bearer {{buyerToken}}
+
+### 3.3. CRUD заявок: получить заявку №1 (200)
+GET {{baseUrl}}/api/purchase-requests/{{request1Id}}
+Authorization: Bearer {{buyerToken}}
+
+### 3.4. CRUD заявок: изменить описание и сумму (200)
+PATCH {{baseUrl}}/api/purchase-requests/{{request1Id}}
+Authorization: Bearer {{buyerToken}}
+Content-Type: application/json
+
+{
+  "description": "Закупка канцелярских товаров и бумаги",
+  "maxAmount": 15000
+}
+
+### 3.5. CRUD заявок: создать временную заявку для удаления (201)
+POST {{baseUrl}}/api/purchase-requests
+Authorization: Bearer {{buyerToken}}
+Content-Type: application/json
+
+{
+  "description": "Временная заявка на удаление",
+  "maxAmount": 1000
+}
+
+> {%
+    client.global.set("tempRequestId", response.body.id);
+%}
+
+### 3.6. CRUD заявок: удалить временную заявку (204)
+DELETE {{baseUrl}}/api/purchase-requests/{{tempRequestId}}
+Authorization: Bearer {{adminToken}}
+
+### 3.7. Бизнес-операция 1: отправить заявку №1 на согласование (200, PENDING_APPROVAL)
+POST {{baseUrl}}/api/purchase-requests/{{request1Id}}/submit-for-approval
+Authorization: Bearer {{buyerToken}}
+
+### 4.1. CRUD предложений: создать предложение Альфы (201, цена 12000)
+POST {{baseUrl}}/api/commercial-offers
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{
+  "purchaseRequestId": {{request1Id}},
+  "supplierId": {{supplierAId}},
+  "price": 12000,
+  "deliveryDays": 5,
+  "validUntil": "{{validUntil}}"
+}
+
+> {%
+    client.global.set("offerAId", response.body.id);
+%}
+
+### 4.2. CRUD предложений: получить все (200)
+GET {{baseUrl}}/api/commercial-offers
+Authorization: Bearer {{adminToken}}
+
+### 4.3. CRUD предложений: получить предложение Альфы (200)
+GET {{baseUrl}}/api/commercial-offers/{{offerAId}}
+Authorization: Bearer {{adminToken}}
+
+### 4.4. CRUD предложений: изменить цену, срок поставки и срок действия (200)
+PATCH {{baseUrl}}/api/commercial-offers/{{offerAId}}
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{
+  "price": 12500,
+  "deliveryDays": 4,
+  "validUntil": "2031-01-01T12:00:00"
+}
+
+### 4.5. CRUD предложений: создать предложение Беты (201, цена 11000)
+POST {{baseUrl}}/api/commercial-offers
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{
+  "purchaseRequestId": {{request1Id}},
+  "supplierId": {{supplierBId}},
+  "price": 11000,
+  "deliveryDays": 7,
+  "validUntil": "{{validUntil}}"
+}
+
+> {%
+    client.global.set("offerBId", response.body.id);
+%}
+
+### 4.6. Создать просроченное предложение с ценой 9000 (201, но в выборе не участвует)
+POST {{baseUrl}}/api/commercial-offers
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{
+  "purchaseRequestId": {{request1Id}},
+  "supplierId": {{supplierAId}},
+  "price": 9000,
+  "deliveryDays": 1,
+  "validUntil": "2020-01-01T00:00:00"
+}
+
+> {%
+    client.global.set("expiredOfferId", response.body.id);
+%}
+
+### 4.7. CRUD предложений: создать временное предложение для удаления (201)
+POST {{baseUrl}}/api/commercial-offers
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{
+  "purchaseRequestId": {{request1Id}},
+  "supplierId": {{supplierAId}},
+  "price": 1,
+  "deliveryDays": 1,
+  "validUntil": "{{validUntil}}"
+}
+
+> {%
+    client.global.set("tempOfferId", response.body.id);
+%}
+
+### 4.8. CRUD предложений: удалить временное предложение (204)
+DELETE {{baseUrl}}/api/commercial-offers/{{tempOfferId}}
+Authorization: Bearer {{adminToken}}
+
+### 5.1. Бизнес-операция 4: автовыбор лучшего предложения по заявке №1 (201)
+# Должно выбрать предложение Беты (11000): просроченное (9000) отбрасывается,
+# предложение Альфы (12500) дороже.
+POST {{baseUrl}}/api/purchase-requests/{{request1Id}}/select-best-offer
+Authorization: Bearer {{adminToken}}
+
+> {%
+    client.global.set("order1Id", response.body.id);
+%}
+
+### 5.2. Проверка: заявка №1 стала ACCEPTED (200)
+GET {{baseUrl}}/api/purchase-requests/{{request1Id}}
+Authorization: Bearer {{buyerToken}}
+
+### 5.3. Бизнес-операция 5: подтвердить заказ №1 (200, CONFIRMED; заявка IN_PROGRESS)
+POST {{baseUrl}}/api/purchase-orders/{{order1Id}}/confirm
+Authorization: Bearer {{adminToken}}
+
+### 5.4. Проверка: заявка №1 стала IN_PROGRESS (200)
+GET {{baseUrl}}/api/purchase-requests/{{request1Id}}
+Authorization: Bearer {{buyerToken}}
+
+### 5.5. Бизнес-операция 6: получить заказ №1 (200, DELIVERED; заявка COMPLETED)
+POST {{baseUrl}}/api/purchase-orders/{{order1Id}}/receive
+Authorization: Bearer {{adminToken}}
+
+### 5.6. Проверка: заявка №1 стала COMPLETED, заказ DELIVERED
+GET {{baseUrl}}/api/purchase-requests/{{request1Id}}
+Authorization: Bearer {{buyerToken}}
+
+### 6.1. Создать заявку №2 для ручного выбора предложения (201)
+POST {{baseUrl}}/api/purchase-requests
+Authorization: Bearer {{buyerToken}}
+Content-Type: application/json
+
+{
+  "description": "Закупка офисных кресел",
+  "maxAmount": 60000
+}
+
+> {%
+    client.global.set("request2Id", response.body.id);
+%}
+
+### 6.2. Отправить заявку №2 на согласование (200, PENDING_APPROVAL)
+POST {{baseUrl}}/api/purchase-requests/{{request2Id}}/submit-for-approval
+Authorization: Bearer {{buyerToken}}
+
+### 6.3. Создать предложение для заявки №2 (201)
+POST {{baseUrl}}/api/commercial-offers
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{
+  "purchaseRequestId": {{request2Id}},
+  "supplierId": {{supplierAId}},
+  "price": 55000,
+  "deliveryDays": 10,
+  "validUntil": "{{validUntil}}"
+}
+
+> {%
+    client.global.set("offer2Id", response.body.id);
+%}
+
+### 6.4. Бизнес-операция 3: принять выбранное предложение (201, заказ CREATED; заявка ACCEPTED)
+POST {{baseUrl}}/api/purchase-orders/accept-offer/{{offer2Id}}
+Authorization: Bearer {{adminToken}}
+
+> {%
+    client.global.set("order2Id", response.body.id);
+%}
+
+### 6.5. Подтвердить заказ №2 (200, CONFIRMED; заявка IN_PROGRESS)
+POST {{baseUrl}}/api/purchase-orders/{{order2Id}}/confirm
+Authorization: Bearer {{adminToken}}
+
+### 6.6. Бизнес-операция 7: отменить заказ №2 (200, CANCELLED; заявка OPEN)
+POST {{baseUrl}}/api/purchase-orders/{{order2Id}}/cancel
+Authorization: Bearer {{adminToken}}
+
+### 6.7. Проверка: заявка №2 снова OPEN и допускает повторный выбор
+GET {{baseUrl}}/api/purchase-requests/{{request2Id}}
+Authorization: Bearer {{buyerToken}}
+
+### 6.8. Повторно отправить заявку №2 на согласование (200, PENDING_APPROVAL)
+POST {{baseUrl}}/api/purchase-requests/{{request2Id}}/submit-for-approval
+Authorization: Bearer {{buyerToken}}
+
+### 6.9. Повторный автовыбор: отменённый заказ №2 не мешает новому заказу (201)
+POST {{baseUrl}}/api/purchase-requests/{{request2Id}}/select-best-offer
+Authorization: Bearer {{adminToken}}
+
+> {%
+    client.global.set("order3Id", response.body.id);
+%}
+
+### 6.10. Подтвердить заказ №3 (200, CONFIRMED)
+POST {{baseUrl}}/api/purchase-orders/{{order3Id}}/confirm
+Authorization: Bearer {{adminToken}}
+
+### 6.11. Получить заказ №3 (200, DELIVERED; заявка №2 COMPLETED)
+POST {{baseUrl}}/api/purchase-orders/{{order3Id}}/receive
+Authorization: Bearer {{adminToken}}
+
+### 7.1. CRUD заказов: создать временную заявку для CRUD заказа (201)
+POST {{baseUrl}}/api/purchase-requests
+Authorization: Bearer {{buyerToken}}
+Content-Type: application/json
+
+{
+  "description": "Временная заявка для CRUD заказа",
+  "maxAmount": 5000
+}
+
+> {%
+    client.global.set("tempOrderRequestId", response.body.id);
+%}
+
+### 7.2. CRUD заказов: создать предложение для временной заявки (201)
+POST {{baseUrl}}/api/commercial-offers
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{
+  "purchaseRequestId": {{tempOrderRequestId}},
+  "supplierId": {{supplierAId}},
+  "price": 4000,
+  "deliveryDays": 2,
+  "validUntil": "{{validUntil}}"
+}
+
+> {%
+    client.global.set("tempOrderOfferId", response.body.id);
+%}
+
+### 7.3. CRUD заказов: создать заказ напрямую (201)
+POST {{baseUrl}}/api/purchase-orders
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{
+  "purchaseRequestId": {{tempOrderRequestId}},
+  "commercialOfferId": {{tempOrderOfferId}},
+  "status": "CREATED"
+}
+
+> {%
+    client.global.set("tempOrderId", response.body.id);
+%}
+
+### 7.4. CRUD заказов: получить все (200)
+GET {{baseUrl}}/api/purchase-orders
+Authorization: Bearer {{adminToken}}
+
+### 7.5. CRUD заказов: получить временный заказ (200)
+GET {{baseUrl}}/api/purchase-orders/{{tempOrderId}}
+Authorization: Bearer {{adminToken}}
+
+### 7.6. CRUD заказов: изменить статус (200)
+PATCH {{baseUrl}}/api/purchase-orders/{{tempOrderId}}
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{
+  "status": "CONFIRMED"
+}
+
+### 7.7. CRUD заказов: удалить временный заказ (204)
+DELETE {{baseUrl}}/api/purchase-orders/{{tempOrderId}}
+Authorization: Bearer {{adminToken}}
+
+### 7.8. Удалить временное предложение (204)
+DELETE {{baseUrl}}/api/commercial-offers/{{tempOrderOfferId}}
+Authorization: Bearer {{adminToken}}
+
+### 7.9. Удалить временную заявку (204)
+DELETE {{baseUrl}}/api/purchase-requests/{{tempOrderRequestId}}
+Authorization: Bearer {{adminToken}}
+
+### 8.1. Негативный сценарий: повторно одобрить уже допущенного поставщика (409)
+POST {{baseUrl}}/api/suppliers/{{supplierAId}}/approve
+Authorization: Bearer {{adminToken}}
+
+### 8.2. Негативный сценарий: получить уже доставленный заказ №1 (409)
+POST {{baseUrl}}/api/purchase-orders/{{order1Id}}/receive
+Authorization: Bearer {{adminToken}}
+
+### 8.3. Негативный сценарий: отменить доставленный заказ №1 (409)
+POST {{baseUrl}}/api/purchase-orders/{{order1Id}}/cancel
+Authorization: Bearer {{adminToken}}
+
+### 8.4. Негативный сценарий: повторный автовыбор по завершённой заявке №1 (409)
+POST {{baseUrl}}/api/purchase-requests/{{request1Id}}/select-best-offer
+Authorization: Bearer {{adminToken}}
+
+### 8.5. Негативный сценарий: принять просроченное предложение (409)
+POST {{baseUrl}}/api/purchase-orders/accept-offer/{{expiredOfferId}}
+Authorization: Bearer {{adminToken}}
+
+### 8.6. Негативный сценарий: цена предложения 0 не проходит валидацию (400)
+POST {{baseUrl}}/api/commercial-offers
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{
+  "purchaseRequestId": {{request2Id}},
+  "supplierId": {{supplierAId}},
+  "price": 0,
+  "deliveryDays": 3,
+  "validUntil": "{{validUntil}}"
+}
+
+### 8.7. Негативный сценарий: заявка без предложений — создать (201)
+POST {{baseUrl}}/api/purchase-requests
+Authorization: Bearer {{buyerToken}}
+Content-Type: application/json
+
+{
+  "description": "Заявка без предложений",
+  "maxAmount": 1000
+}
+
+> {%
+    client.global.set("noOfferRequestId", response.body.id);
+%}
+
+### 8.8. Негативный сценарий: автовыбор по заявке в статусе OPEN (409)
+POST {{baseUrl}}/api/purchase-requests/{{noOfferRequestId}}/select-best-offer
+Authorization: Bearer {{adminToken}}
+
+### 8.9. Отправить заявку без предложений на согласование (200)
+POST {{baseUrl}}/api/purchase-requests/{{noOfferRequestId}}/submit-for-approval
+Authorization: Bearer {{buyerToken}}
+
+### 8.10. Негативный сценарий: автовыбор без подходящих предложений (409)
+POST {{baseUrl}}/api/purchase-requests/{{noOfferRequestId}}/select-best-offer
+Authorization: Bearer {{adminToken}}
